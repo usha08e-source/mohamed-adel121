@@ -1101,7 +1101,7 @@ export function LetterEditor({
                           </p>
                           <time className="mt-1.5 block text-[11px] text-[#1E1B19]/50">
                             {formatUpdatedAtArabic(reply.created_at)}
-                          </p>
+                          </time>
                         </div>
                         <button
                           type="button"
