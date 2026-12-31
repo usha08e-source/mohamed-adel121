@@ -68,6 +68,7 @@ export function TurntableStage({
     setIsLoading(true);
     const sound = new Howl({
       src: [validSongUrl],
+      format: ["mp3", "mpeg"],
       html5: true,
       loop: true,
       preload: true,
@@ -84,14 +85,16 @@ export function TurntableStage({
       onend: () => {
         setIsPlaying(false);
       },
-      onloaderror: () => {
+      onloaderror: (_id, err) => {
+        console.warn("[TurntableStage] Audio load error:", err, validSongUrl);
         setIsLoading(false);
         setIsPlaying(false);
         howlRef.current?.unload();
         howlRef.current = null;
         toast.error("تعذر تحميل الأغنية الآن");
       },
-      onplayerror: () => {
+      onplayerror: (_id, err) => {
+        console.warn("[TurntableStage] Audio play error:", err, validSongUrl);
         setIsLoading(false);
         setIsPlaying(false);
         toast.error("اضغط مرة أخرى لتشغيل الأغنية");
