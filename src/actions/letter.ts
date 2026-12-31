@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { isServerAdminAuthenticated } from "@/lib/admin-auth";
 import {
   hasDirectDatabaseUrl,
+  insertMediaDirect,
   updateLetterMediaDirect,
   updateLetterRowDirect,
   updateLoveReasonsDirect,
@@ -170,35 +171,61 @@ export async function uploadLetterAssetAction(
     }
 
     const buffer = Buffer.from(await fileEntry.arrayBuffer());
-    const storagePath =
-      kind === "cover"
-        ? `cover/cover-${Date.now()}.${check.meta.extension}`
-        : `song/song-${Date.now()}.${check.meta.extension}`;
+    const hasServiceKey = Boolean(
+      process.env.SUPABASE_SERVICE_ROLE_KEY &&
+        process.env.SUPABASE_SERVICE_ROLE_KEY.trim() !== ""
+    );
 
-    const admin = createAdminSupabaseClient();
+    let publicUrl: string | null = null;
 
-    const { error: uploadError } = await admin.storage
-      .from(LETTER_STORAGE_BUCKET)
-      .upload(storagePath, buffer, {
-        contentType: check.meta.contentType,
-        upsert: true,
-        cacheControl: "31536000",
-      });
+    if (hasServiceKey) {
+      const storagePath =
+        kind === "cover"
+          ? `cover/cover-${Date.now()}.${check.meta.extension}`
+          : `song/song-${Date.now()}.${check.meta.extension}`;
 
-    if (uploadError) {
-      return {
-        ok: false,
-        error: "تعذر رفع الملف إلى مساحة التخزين. تأكد من إنشاء الـ bucket باسم letter.",
-      };
+      try {
+        const admin = createAdminSupabaseClient();
+        const { error: uploadError } = await admin.storage
+          .from(LETTER_STORAGE_BUCKET)
+          .upload(storagePath, buffer, {
+            contentType: check.meta.contentType,
+            upsert: true,
+            cacheControl: "31536000",
+          });
+
+        if (!uploadError) {
+          const { data: publicUrlData } = admin.storage
+            .from(LETTER_STORAGE_BUCKET)
+            .getPublicUrl(storagePath);
+          publicUrl = publicUrlData.publicUrl;
+        } else {
+          console.warn(
+            "[uploadLetterAssetAction] Storage upload failed, falling back to PostgreSQL:",
+            uploadError.message
+          );
+        }
+      } catch (storageErr) {
+        console.warn(
+          "[uploadLetterAssetAction] Storage exception, falling back to PostgreSQL:",
+          storageErr
+        );
+      }
     }
 
-    const { data: publicUrlData } = admin.storage
-      .from(LETTER_STORAGE_BUCKET)
-      .getPublicUrl(storagePath);
+    if (!publicUrl) {
+      if (!hasDirectDatabaseUrl()) {
+        return {
+          ok: false,
+          error:
+            "تعذر رفع الملف. تأكد من إعداد DATABASE_URL أو SUPABASE_SERVICE_ROLE_KEY.",
+        };
+      }
+      const mediaId = await insertMediaDirect(check.meta.contentType, buffer);
+      publicUrl = `/api/media/${mediaId}`;
+    }
 
-    const publicUrl = publicUrlData.publicUrl;
     const updatedAt = new Date().toISOString();
-
     const cleanFileName = fileEntry.name.replace(/\.[^.]+$/, "").trim();
     let finalUpdatedAt = updatedAt;
 
@@ -212,6 +239,7 @@ export async function uploadLetterAssetAction(
             });
       finalUpdatedAt = updated.updated_at;
     } else {
+      const admin = createAdminSupabaseClient();
       const updatePayload =
         kind === "cover"
           ? { cover_photo_url: publicUrl, updated_at: updatedAt }
@@ -243,13 +271,20 @@ export async function uploadLetterAssetAction(
         url: publicUrl,
         kind,
         updatedAt: finalUpdatedAt,
-        songTitle: kind === "song" && cleanFileName ? cleanFileName.slice(0, 120) : undefined,
+        songTitle:
+          kind === "song" && cleanFileName
+            ? cleanFileName.slice(0, 120)
+            : undefined,
       },
     };
-  } catch {
+  } catch (err) {
+    console.error("[uploadLetterAssetAction] Failed:", err);
+    const detail = err instanceof Error ? err.message : "";
     return {
       ok: false,
-      error: "حدث خطأ غير متوقع أثناء رفع الملف",
+      error: detail
+        ? `تعذر رفع الملف: ${detail.slice(0, 120)}`
+        : "حدث خطأ غير متوقع أثناء رفع الملف",
     };
   }
 }

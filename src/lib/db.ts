@@ -49,7 +49,7 @@ async function ensureSchemaOnce(): Promise<void> {
       ADD COLUMN IF NOT EXISTS passcode_hint text;
 
     CREATE TABLE IF NOT EXISTS public.letter_media (
-      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      id uuid PRIMARY KEY,
       content_type text NOT NULL,
       data bytea NOT NULL,
       created_at timestamptz NOT NULL DEFAULT now()
@@ -351,17 +351,13 @@ export async function insertMediaDirect(
 ): Promise<string> {
   await ensureSchemaOnce();
   const pool = getPool();
-  const result = await pool.query(
-    `INSERT INTO public.letter_media (content_type, data)
-     VALUES ($1, $2)
-     RETURNING id`,
-    [contentType, data]
+  const mediaId = crypto.randomUUID();
+  await pool.query(
+    `INSERT INTO public.letter_media (id, content_type, data)
+     VALUES ($1, $2, $3)`,
+    [mediaId, contentType, data]
   );
-  const row = result.rows[0] as { id?: string } | undefined;
-  if (!row?.id) {
-    throw new Error("Failed to store uploaded media");
-  }
-  return row.id;
+  return mediaId;
 }
 
 export async function getMediaDirect(

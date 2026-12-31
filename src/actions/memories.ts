@@ -123,7 +123,13 @@ export async function uploadMemoryPhotoAction(
     return { ok: true, data: { memories: nextMemories, updatedAt } };
   } catch (err) {
     console.error("[uploadMemoryPhotoAction] Failed:", err);
-    return { ok: false, error: "حدث خطأ أثناء رفع الصورة" };
+    const detail = err instanceof Error ? err.message : "";
+    return {
+      ok: false,
+      error: detail
+        ? `تعذر رفع الصورة: ${detail.slice(0, 120)}`
+        : "حدث خطأ أثناء رفع الصورة",
+    };
   }
 }
 

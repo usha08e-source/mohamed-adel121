@@ -187,7 +187,11 @@ export function validateUploadFile(
     return { ok: false, error: "حجم الأغنية يجب ألا يتجاوز 10 ميجابايت" };
   }
   const mime = file.type.toLowerCase();
-  if (!(ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(mime)) {
+  const isMp3Ext = file.name.toLowerCase().endsWith(".mp3");
+  if (
+    !(ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(mime) &&
+    !(isMp3Ext && (mime === "" || mime === "application/octet-stream" || mime.includes("mpeg") || mime.includes("mp3")))
+  ) {
     return { ok: false, error: "صيغة الصوت غير مدعومة (mp3 فقط)" };
   }
   return {

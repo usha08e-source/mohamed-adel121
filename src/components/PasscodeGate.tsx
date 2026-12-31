@@ -47,6 +47,7 @@ export function PasscodeGate({
   const shouldBypassOptimizer =
     displaySrc.startsWith("blob:") ||
     displaySrc.endsWith(".svg") ||
+    displaySrc.startsWith("/api/media/") ||
     displaySrc.startsWith("http://31.220.93.65");
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
