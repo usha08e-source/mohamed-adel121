@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { LetterExperience } from "@/components/LetterExperience";
 import { getLetterRowDirect, hasDirectDatabaseUrl } from "@/lib/db";
@@ -7,7 +8,7 @@ import type { LetterRow } from "@/types/letter";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-async function loadPublicLetter(): Promise<LetterRow | null> {
+const loadPublicLetter = cache(async (): Promise<LetterRow | null> => {
   // Prefer direct PostgreSQL when configured (bypasses self-hosted PostgREST PGRST002)
   if (hasDirectDatabaseUrl()) {
     try {
@@ -17,6 +18,14 @@ async function loadPublicLetter(): Promise<LetterRow | null> {
       return null;
     } catch (err) {
       console.warn("[HomePage] Direct PostgreSQL read failed:", err);
+      // Wait briefly and retry once on transient cross-region timeout
+      try {
+        await new Promise((r) => setTimeout(r, 400));
+        const retryRow = await getLetterRowDirect();
+        if (retryRow) return retryRow;
+      } catch (retryErr) {
+        console.warn("[HomePage] Retry PostgreSQL read failed:", retryErr);
+      }
     }
   }
 
@@ -49,7 +58,7 @@ async function loadPublicLetter(): Promise<LetterRow | null> {
     console.warn("[HomePage] Unexpected error loading letter:", err);
     return null;
   }
-}
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";

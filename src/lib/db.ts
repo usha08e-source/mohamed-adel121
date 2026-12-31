@@ -27,7 +27,7 @@ function getPool(): Pool {
       connectionString,
       max: 5,
       idleTimeoutMillis: 60000,
-      connectionTimeoutMillis: 6000,
+      connectionTimeoutMillis: 12000,
       keepAlive: true,
     });
   }
@@ -178,16 +178,29 @@ const ADMIN_SELECT_COLUMNS = `
 `;
 
 export async function getLetterRowDirect(): Promise<LetterRow | null> {
-  await ensureSchemaOnce();
   const pool = getPool();
-  const result = await pool.query(
-    `SELECT ${PUBLIC_SELECT_COLUMNS}
+  const queryText = `SELECT ${PUBLIC_SELECT_COLUMNS}
      FROM public.letter
      WHERE id = 1
-     LIMIT 1`
-  );
-  const firstRow = result.rows[0] as Record<string, unknown> | undefined;
-  return firstRow ? mapPublicLetterRow(firstRow) : null;
+     LIMIT 1`;
+  try {
+    const result = await pool.query(queryText);
+    const firstRow = result.rows[0] as Record<string, unknown> | undefined;
+    return firstRow ? mapPublicLetterRow(firstRow) : null;
+  } catch (err) {
+    // Only run idempotent column migration if a column is actually missing (42703)
+    const pgCode =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (pgCode === "42703") {
+      await ensureSchemaOnce();
+      const retry = await pool.query(queryText);
+      const retryRow = retry.rows[0] as Record<string, unknown> | undefined;
+      return retryRow ? mapPublicLetterRow(retryRow) : null;
+    }
+    throw err;
+  }
 }
 
 export async function getAdminLetterRowDirect(): Promise<AdminLetterRow | null> {
@@ -363,7 +376,6 @@ export async function insertMediaDirect(
 export async function getMediaDirect(
   id: string
 ): Promise<{ contentType: string; data: Buffer } | null> {
-  await ensureSchemaOnce();
   const pool = getPool();
   const result = await pool.query(
     `SELECT content_type, data FROM public.letter_media WHERE id = $1 LIMIT 1`,
